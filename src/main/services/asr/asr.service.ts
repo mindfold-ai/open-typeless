@@ -58,9 +58,14 @@ export interface ASRService {
  */
 export class ASRService extends EventEmitter {
   private client: VolcengineClient | null = null;
+  private warmClient: VolcengineClient | null = null;
   private status: ASRStatus = 'idle';
   private finalResult: ASRResult | null = null;
   private lastResult: ASRResult | null = null;
+  private isWarmingUp = false;
+  private keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+
+  private static readonly KEEP_ALIVE_INTERVAL_MS = 20_000; // Ping every 20s
 
   /**
    * Get current ASR status.
@@ -70,7 +75,66 @@ export class ASRService extends EventEmitter {
   }
 
   /**
+   * Pre-establish a WebSocket connection for faster session start.
+   * Call this on app startup and after each session ends.
+   */
+  async warmup(): Promise<void> {
+    if (this.isWarmingUp || this.warmClient?.isConnected) {
+      return;
+    }
+
+    this.isWarmingUp = true;
+
+    try {
+      const envConfig = loadASRConfig();
+      const client = new VolcengineClient({
+        appId: envConfig.appId,
+        accessToken: envConfig.accessToken,
+        resourceId: envConfig.resourceId,
+      });
+
+      // Only establish WebSocket, don't send init request (avoids server timeout)
+      await client.connect({ sendInit: false });
+
+      // Handle errors/close on warm client — auto re-warm
+      const handleWarmLost = () => {
+        if (this.warmClient === client) {
+          logger.debug('Warm connection lost, will re-warm');
+          this.warmClient = null;
+          this.stopKeepAlive();
+          // Re-warm after a short delay
+          if (this.status === 'idle') {
+            setTimeout(() => this.warmup().catch(() => {}), 2000);
+          }
+        }
+      };
+
+      client.on('error', (err) => {
+        logger.debug('Warm connection error', { error: err.message });
+        handleWarmLost();
+      });
+
+      // If a session started while we were connecting, discard
+      if (this.status !== 'idle') {
+        client.disconnect();
+        return;
+      }
+
+      this.warmClient = client;
+      this.startKeepAlive();
+      logger.info('Warm connection established');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.warn('Warm connection failed (will connect on demand)', { error: msg });
+      this.warmClient = null;
+    } finally {
+      this.isWarmingUp = false;
+    }
+  }
+
+  /**
    * Start ASR session.
+   * Uses pre-established warm connection if available, otherwise connects on demand.
    *
    * @param config - Optional partial configuration to override environment variables
    * @throws ConfigurationError if required credentials are missing
@@ -84,6 +148,24 @@ export class ASRService extends EventEmitter {
 
     logger.info('Starting ASR session');
     this.reset();
+
+    // Try to reuse warm connection
+    if (this.warmClient?.isConnected && !config) {
+      logger.info('Reusing warm connection');
+      this.stopKeepAlive();
+      this.client = this.warmClient;
+      this.warmClient = null;
+      this.client.removeAllListeners(); // Remove warm error handlers
+      this.setupClientListeners();
+      this.client.startSession(); // Send init request now
+      return;
+    }
+
+    // Discard stale warm connection
+    if (this.warmClient) {
+      this.warmClient.disconnect();
+      this.warmClient = null;
+    }
 
     // Load configuration from environment
     let envConfig;
@@ -286,7 +368,35 @@ export class ASRService extends EventEmitter {
   }
 
   /**
-   * Cleanup resources.
+   * Start periodic WebSocket ping to keep warm connection alive.
+   */
+  private startKeepAlive(): void {
+    this.stopKeepAlive();
+    this.keepAliveTimer = setInterval(() => {
+      if (this.warmClient?.isConnected) {
+        this.warmClient.ping();
+      } else {
+        this.stopKeepAlive();
+        // Connection died between pings, re-warm
+        if (this.status === 'idle') {
+          this.warmup().catch(() => {});
+        }
+      }
+    }, ASRService.KEEP_ALIVE_INTERVAL_MS);
+  }
+
+  /**
+   * Stop keepalive timer.
+   */
+  private stopKeepAlive(): void {
+    if (this.keepAliveTimer) {
+      clearInterval(this.keepAliveTimer);
+      this.keepAliveTimer = null;
+    }
+  }
+
+  /**
+   * Cleanup resources and re-warm connection for next session.
    */
   private cleanup(): void {
     if (this.client) {
@@ -297,6 +407,11 @@ export class ASRService extends EventEmitter {
 
     this.updateStatus('idle');
     logger.info('ASR session cleaned up');
+
+    // Pre-warm connection for next session
+    this.warmup().catch(() => {
+      // Warmup failure is non-critical, logged inside warmup()
+    });
   }
 }
 

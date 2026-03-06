@@ -171,17 +171,29 @@ function parseResponse(data: Buffer): ParsedResponse | null {
   }
 
   if (messageType === PROTOCOL.MSG_SERVER_ACK) {
-    // ACK response: header(4) + sequence(4) + payloadSize(4) + payload
-    const sequence = bytesToInt(data, 4);
+    // ACK response: header(4) + sequence(4)
+    const sequence = messageFlags !== PROTOCOL.FLAG_NO_SEQUENCE ? bytesToInt(data, 4) : 0;
     logger.debug('Server ACK', { sequence });
     return { type: 'ack', sequence };
   }
 
   if (messageType === PROTOCOL.MSG_FULL_SERVER_RESPONSE) {
-    // Full response: header(4) + sequence(4) + payloadSize(4) + payload
-    const sequence = bytesToInt(data, 4);
-    const payloadSize = bytesToInt(data, 8);
-    const rawPayloadBuf = data.slice(12, 12 + payloadSize);
+    // Layout depends on whether sequence is present:
+    // With sequence (FLAG_POS_SEQUENCE/FLAG_NEG_SEQUENCE): header(4) + sequence(4) + payloadSize(4) + payload
+    // Without sequence (FLAG_NO_SEQUENCE): header(4) + payloadSize(4) + payload
+    const hasSequence = messageFlags !== PROTOCOL.FLAG_NO_SEQUENCE;
+    let sequence = 0;
+    let payloadSizeOffset = 4;
+
+    if (hasSequence) {
+      sequence = bytesToInt(data, 4);
+      payloadSizeOffset = 8;
+    }
+
+    const payloadSize = bytesToInt(data, payloadSizeOffset);
+    const payloadStart = payloadSizeOffset + 4;
+    const rawPayloadBuf = data.slice(payloadStart, payloadStart + payloadSize);
+
     const payloadBuf =
       compression === PROTOCOL.COMPRESS_GZIP
         ? gzipDecompress(rawPayloadBuf)
@@ -267,7 +279,48 @@ export class VolcengineClient extends EventEmitter {
     return this.connectionState;
   }
 
-  async connect(): Promise<void> {
+  /**
+   * Send the init request to start a new ASR session on an existing connection.
+   * Must be called after connect({ sendInit: false }) before sending audio.
+   */
+  startSession(): void {
+    if (!this.isConnected) {
+      throw new Error('Cannot start session: not connected');
+    }
+
+    const initRequest = {
+      user: { uid: 'electron_user' },
+      audio: {
+        format: 'pcm',
+        sample_rate: 16000,
+        channel: 1,
+        bits: 16,
+        codec: 'raw',
+      },
+      request: {
+        model_name: 'bigmodel',
+        enable_punc: true,
+        enable_itn: true,
+        enable_ddc: true,
+        show_utterances: true,
+        result_type: 'full',
+      },
+    };
+
+    logger.debug('Sending init request', initRequest);
+    const payload = buildInitRequest(initRequest, this.sequence);
+    this.sequence = 2;
+
+    if (this.ws) {
+      this.ws.send(payload);
+    }
+
+    this.emitStatus('listening');
+  }
+
+  async connect(options?: { sendInit?: boolean }): Promise<void> {
+    const sendInit = options?.sendInit ?? true;
+
     if (this.isConnected) {
       logger.warn('Already connected');
       return;
@@ -275,7 +328,9 @@ export class VolcengineClient extends EventEmitter {
 
     this.reset();
     this.updateState('connecting');
-    this.emitStatus('connecting');
+    if (sendInit) {
+      this.emitStatus('connecting');
+    }
 
     return new Promise((resolve, reject) => {
       this.requestId = randomUUID();
@@ -327,35 +382,10 @@ export class VolcengineClient extends EventEmitter {
         logger.info('WebSocket connected', { requestId: this.requestId });
         this.updateState('connected');
 
-        // Send initial request with V3 binary format
-        const initRequest = {
-          user: { uid: 'electron_user' },
-          audio: {
-            format: 'pcm',
-            sample_rate: 16000,
-            channel: 1,
-            bits: 16,
-            codec: 'raw',
-          },
-          request: {
-            model_name: 'bigmodel',
-            enable_punc: true,
-            enable_itn: true,
-            enable_ddc: true,
-            show_utterances: true,
-            result_type: 'full',
-          },
-        };
-
-        logger.debug('Sending init request', initRequest);
-        const payload = buildInitRequest(initRequest, this.sequence);
-        this.sequence = 2; // Next sequence for audio
-
-        if (this.ws) {
-          this.ws.send(payload);
+        if (sendInit) {
+          this.startSession();
         }
 
-        this.emitStatus('listening');
         clearTimeout(connectionTimeout);
         resolve();
       });
@@ -406,6 +436,12 @@ export class VolcengineClient extends EventEmitter {
         }
       });
     });
+  }
+
+  ping(): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.ping();
+    }
   }
 
   disconnect(): void {

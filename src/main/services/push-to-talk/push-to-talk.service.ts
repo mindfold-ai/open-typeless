@@ -85,11 +85,25 @@ export class PushToTalkService {
     // Log permission status for debugging
     permissionsService.logPermissionStatus();
 
+    // Request microphone permission (triggers system prompt if not-determined)
+    permissionsService.requestMicrophonePermission().then((granted) => {
+      if (!granted) {
+        logger.warn('Microphone permission not granted - ASR will not capture audio');
+      } else {
+        logger.info('Microphone permission granted');
+      }
+    });
+
     // Register keyboard hooks
     keyboardService.register(
       () => this.handleKeyDown(),
       () => this.handleKeyUp()
     );
+
+    // Pre-warm ASR connection for faster first session
+    asrService.warmup().catch(() => {
+      // Non-critical, will connect on demand
+    });
 
     this.isInitialized = true;
     logger.info('PushToTalkService initialized');
