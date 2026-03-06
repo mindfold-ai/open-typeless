@@ -90,7 +90,16 @@ export class ASRService extends EventEmitter {
         resourceId: envConfig.resourceId,
       });
 
-      await client.connect();
+      // Only establish WebSocket, don't send init request (avoids server timeout)
+      await client.connect({ sendInit: false });
+
+      // Handle errors/close on warm client silently
+      client.on('error', (err) => {
+        logger.debug('Warm connection error', { error: err.message });
+        if (this.warmClient === client) {
+          this.warmClient = null;
+        }
+      });
 
       // If a session started while we were connecting, discard
       if (this.status !== 'idle') {
@@ -131,8 +140,9 @@ export class ASRService extends EventEmitter {
       logger.info('Reusing warm connection');
       this.client = this.warmClient;
       this.warmClient = null;
+      this.client.removeAllListeners(); // Remove warm error handlers
       this.setupClientListeners();
-      this.updateStatus('listening');
+      this.client.startSession(); // Send init request now
       return;
     }
 
