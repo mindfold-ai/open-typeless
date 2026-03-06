@@ -171,17 +171,29 @@ function parseResponse(data: Buffer): ParsedResponse | null {
   }
 
   if (messageType === PROTOCOL.MSG_SERVER_ACK) {
-    // ACK response: header(4) + sequence(4) + payloadSize(4) + payload
-    const sequence = bytesToInt(data, 4);
+    // ACK response: header(4) + sequence(4)
+    const sequence = messageFlags !== PROTOCOL.FLAG_NO_SEQUENCE ? bytesToInt(data, 4) : 0;
     logger.debug('Server ACK', { sequence });
     return { type: 'ack', sequence };
   }
 
   if (messageType === PROTOCOL.MSG_FULL_SERVER_RESPONSE) {
-    // Full response: header(4) + sequence(4) + payloadSize(4) + payload
-    const sequence = bytesToInt(data, 4);
-    const payloadSize = bytesToInt(data, 8);
-    const rawPayloadBuf = data.slice(12, 12 + payloadSize);
+    // Layout depends on whether sequence is present:
+    // With sequence (FLAG_POS_SEQUENCE/FLAG_NEG_SEQUENCE): header(4) + sequence(4) + payloadSize(4) + payload
+    // Without sequence (FLAG_NO_SEQUENCE): header(4) + payloadSize(4) + payload
+    const hasSequence = messageFlags !== PROTOCOL.FLAG_NO_SEQUENCE;
+    let sequence = 0;
+    let payloadSizeOffset = 4;
+
+    if (hasSequence) {
+      sequence = bytesToInt(data, 4);
+      payloadSizeOffset = 8;
+    }
+
+    const payloadSize = bytesToInt(data, payloadSizeOffset);
+    const payloadStart = payloadSizeOffset + 4;
+    const rawPayloadBuf = data.slice(payloadStart, payloadStart + payloadSize);
+
     const payloadBuf =
       compression === PROTOCOL.COMPRESS_GZIP
         ? gzipDecompress(rawPayloadBuf)
