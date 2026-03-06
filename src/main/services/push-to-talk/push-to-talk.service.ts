@@ -100,6 +100,11 @@ export class PushToTalkService {
       () => this.handleKeyUp()
     );
 
+    // Pre-warm ASR connection for faster first session
+    asrService.warmup().catch(() => {
+      // Non-critical, will connect on demand
+    });
+
     this.isInitialized = true;
     logger.info('PushToTalkService initialized');
   }

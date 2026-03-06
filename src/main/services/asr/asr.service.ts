@@ -58,9 +58,11 @@ export interface ASRService {
  */
 export class ASRService extends EventEmitter {
   private client: VolcengineClient | null = null;
+  private warmClient: VolcengineClient | null = null;
   private status: ASRStatus = 'idle';
   private finalResult: ASRResult | null = null;
   private lastResult: ASRResult | null = null;
+  private isWarmingUp = false;
 
   /**
    * Get current ASR status.
@@ -70,7 +72,46 @@ export class ASRService extends EventEmitter {
   }
 
   /**
+   * Pre-establish a WebSocket connection for faster session start.
+   * Call this on app startup and after each session ends.
+   */
+  async warmup(): Promise<void> {
+    if (this.isWarmingUp || this.warmClient?.isConnected) {
+      return;
+    }
+
+    this.isWarmingUp = true;
+
+    try {
+      const envConfig = loadASRConfig();
+      const client = new VolcengineClient({
+        appId: envConfig.appId,
+        accessToken: envConfig.accessToken,
+        resourceId: envConfig.resourceId,
+      });
+
+      await client.connect();
+
+      // If a session started while we were connecting, discard
+      if (this.status !== 'idle') {
+        client.disconnect();
+        return;
+      }
+
+      this.warmClient = client;
+      logger.info('Warm connection established');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.warn('Warm connection failed (will connect on demand)', { error: msg });
+      this.warmClient = null;
+    } finally {
+      this.isWarmingUp = false;
+    }
+  }
+
+  /**
    * Start ASR session.
+   * Uses pre-established warm connection if available, otherwise connects on demand.
    *
    * @param config - Optional partial configuration to override environment variables
    * @throws ConfigurationError if required credentials are missing
@@ -84,6 +125,22 @@ export class ASRService extends EventEmitter {
 
     logger.info('Starting ASR session');
     this.reset();
+
+    // Try to reuse warm connection
+    if (this.warmClient?.isConnected && !config) {
+      logger.info('Reusing warm connection');
+      this.client = this.warmClient;
+      this.warmClient = null;
+      this.setupClientListeners();
+      this.updateStatus('listening');
+      return;
+    }
+
+    // Discard stale warm connection
+    if (this.warmClient) {
+      this.warmClient.disconnect();
+      this.warmClient = null;
+    }
 
     // Load configuration from environment
     let envConfig;
@@ -286,7 +343,7 @@ export class ASRService extends EventEmitter {
   }
 
   /**
-   * Cleanup resources.
+   * Cleanup resources and re-warm connection for next session.
    */
   private cleanup(): void {
     if (this.client) {
@@ -297,6 +354,11 @@ export class ASRService extends EventEmitter {
 
     this.updateStatus('idle');
     logger.info('ASR session cleaned up');
+
+    // Pre-warm connection for next session
+    this.warmup().catch(() => {
+      // Warmup failure is non-critical, logged inside warmup()
+    });
   }
 }
 
