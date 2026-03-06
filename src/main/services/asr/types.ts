@@ -124,10 +124,10 @@ export interface AudioDataPayload {
 
 export const VOLCENGINE_CONSTANTS = {
   /** WebSocket endpoint for Volcengine BigModel ASR */
-  ENDPOINT: 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel',
+  ENDPOINT: 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async',
 
   /** Default resource ID */
-  DEFAULT_RESOURCE_ID: 'volc.bigasr.sauc.duration',
+  DEFAULT_RESOURCE_ID: 'volc.seedasr.sauc.duration',
 
   /** Namespace for speech transcription */
   NAMESPACE: 'SpeechTranscriber',
