@@ -14,8 +14,12 @@ import { cp, mkdir } from 'fs/promises';
 const nativeModules = [
   'uiohook-napi',
   '@xitanggg/node-insert-text',
+  '@xitanggg/node-insert-text-darwin-arm64',
+  '@xitanggg/node-insert-text-darwin-universal',
   // Dependencies
   'node-gyp-build',
+  // External modules used by ASR WebSocket
+  'ws',
 ];
 
 const config: ForgeConfig = {
