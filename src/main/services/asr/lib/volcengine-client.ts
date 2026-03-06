@@ -438,6 +438,12 @@ export class VolcengineClient extends EventEmitter {
     });
   }
 
+  ping(): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.ping();
+    }
+  }
+
   disconnect(): void {
     logger.info('Disconnecting', { requestId: this.requestId });
     this.cleanup();

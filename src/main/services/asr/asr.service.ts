@@ -63,6 +63,9 @@ export class ASRService extends EventEmitter {
   private finalResult: ASRResult | null = null;
   private lastResult: ASRResult | null = null;
   private isWarmingUp = false;
+  private keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+
+  private static readonly KEEP_ALIVE_INTERVAL_MS = 20_000; // Ping every 20s
 
   /**
    * Get current ASR status.
@@ -93,12 +96,22 @@ export class ASRService extends EventEmitter {
       // Only establish WebSocket, don't send init request (avoids server timeout)
       await client.connect({ sendInit: false });
 
-      // Handle errors/close on warm client silently
+      // Handle errors/close on warm client — auto re-warm
+      const handleWarmLost = () => {
+        if (this.warmClient === client) {
+          logger.debug('Warm connection lost, will re-warm');
+          this.warmClient = null;
+          this.stopKeepAlive();
+          // Re-warm after a short delay
+          if (this.status === 'idle') {
+            setTimeout(() => this.warmup().catch(() => {}), 2000);
+          }
+        }
+      };
+
       client.on('error', (err) => {
         logger.debug('Warm connection error', { error: err.message });
-        if (this.warmClient === client) {
-          this.warmClient = null;
-        }
+        handleWarmLost();
       });
 
       // If a session started while we were connecting, discard
@@ -108,6 +121,7 @@ export class ASRService extends EventEmitter {
       }
 
       this.warmClient = client;
+      this.startKeepAlive();
       logger.info('Warm connection established');
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -138,6 +152,7 @@ export class ASRService extends EventEmitter {
     // Try to reuse warm connection
     if (this.warmClient?.isConnected && !config) {
       logger.info('Reusing warm connection');
+      this.stopKeepAlive();
       this.client = this.warmClient;
       this.warmClient = null;
       this.client.removeAllListeners(); // Remove warm error handlers
@@ -350,6 +365,34 @@ export class ASRService extends EventEmitter {
 
       this.client?.on('status', statusHandler);
     });
+  }
+
+  /**
+   * Start periodic WebSocket ping to keep warm connection alive.
+   */
+  private startKeepAlive(): void {
+    this.stopKeepAlive();
+    this.keepAliveTimer = setInterval(() => {
+      if (this.warmClient?.isConnected) {
+        this.warmClient.ping();
+      } else {
+        this.stopKeepAlive();
+        // Connection died between pings, re-warm
+        if (this.status === 'idle') {
+          this.warmup().catch(() => {});
+        }
+      }
+    }, ASRService.KEEP_ALIVE_INTERVAL_MS);
+  }
+
+  /**
+   * Stop keepalive timer.
+   */
+  private stopKeepAlive(): void {
+    if (this.keepAliveTimer) {
+      clearInterval(this.keepAliveTimer);
+      this.keepAliveTimer = null;
+    }
   }
 
   /**
