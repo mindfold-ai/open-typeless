@@ -9,3 +9,11 @@ export type {
   ASRStatus,
   AudioChunk,
 } from './asr';
+
+export type {
+  AgentContext,
+  AgentMessage,
+  AgentStatus,
+  AgentStreamChunk,
+  AgentContextReadyPayload,
+} from './agent';

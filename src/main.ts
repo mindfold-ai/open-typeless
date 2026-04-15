@@ -1,10 +1,14 @@
 import 'dotenv/config';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, globalShortcut } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
+import log from 'electron-log';
 import { setupAllIpcHandlers } from './main/ipc';
-import { floatingWindow } from './main/windows';
+import { floatingWindow, agentWindow } from './main/windows';
 import { pushToTalkService } from './main/services';
+import { contextCaptureService } from './main/services/agent';
+
+const logger = log.scope('main');
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -33,19 +37,60 @@ const createWindow = () => {
     );
   }
 
-  // Open the DevTools.
-  mainWindow.webContents.openDevTools();
+  // Open DevTools in development only
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    mainWindow.webContents.openDevTools();
+  }
 
-  // Create the floating window (hidden initially)
+  // Create the floating ASR window (hidden initially)
   floatingWindow.create();
+
+  // Pre-create the agent window so it loads faster on first open
+  agentWindow.create();
 
   // Initialize push-to-talk service after windows are created
   pushToTalkService.initialize();
+
+  // Register the global agent hotkey: Ctrl+Shift+Space
+  // Note: On macOS, Ctrl+Space is taken by input method switching.
+  // Ctrl+Shift+Space is a safe default. Users can remap in System Settings.
+  registerAgentHotkey();
 };
+
+/**
+ * Register the global hotkey that toggles the AI agent panel.
+ * Uses CommandOrControl+Shift+Space as the default.
+ */
+function registerAgentHotkey(): void {
+  const hotkey = process.env.AGENT_HOTKEY ?? 'CommandOrControl+Shift+Space';
+
+  const registered = globalShortcut.register(hotkey, async () => {
+    if (agentWindow.isVisible()) {
+      agentWindow.hide();
+      return;
+    }
+
+    logger.info('Agent hotkey pressed – capturing context');
+
+    try {
+      const context = await contextCaptureService.capture();
+      agentWindow.showWithContext(context);
+    } catch (err) {
+      logger.error('Context capture failed', { err });
+      // Still show the window with empty context
+      agentWindow.showWithContext({ appName: 'Unknown', windowTitle: '' });
+    }
+  });
+
+  if (registered) {
+    logger.info('Agent hotkey registered', { hotkey });
+  } else {
+    logger.warn('Failed to register agent hotkey – may be taken by another app', { hotkey });
+  }
+}
 
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
 app.on('ready', createWindow);
 
 // Quit when all windows are closed, except on macOS. There, it's common
@@ -59,8 +104,10 @@ app.on('window-all-closed', () => {
 
 // Cleanup function for graceful shutdown
 function cleanup(): void {
+  globalShortcut.unregisterAll();
   pushToTalkService.dispose();
   floatingWindow.destroy();
+  agentWindow.destroy();
 }
 
 // Clean up before quitting
@@ -84,6 +131,3 @@ app.on('activate', () => {
     createWindow();
   }
 });
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.
