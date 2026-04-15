@@ -4,3 +4,4 @@
  */
 
 export { FloatingWindowManager, floatingWindow } from './floating';
+export { AgentWindowManager, agentWindow } from './agent';

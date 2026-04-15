@@ -1,0 +1,298 @@
+/**
+ * Agent Window Styles
+ * Dark-glass panel matching the ASR floating window aesthetic.
+ */
+
+/* ============================================
+ * Root container
+ * ============================================ */
+
+.agent-window {
+  display: flex;
+  flex-direction: column;
+  width: 480px;
+  height: 600px;
+  background: rgba(22, 22, 24, 0.94);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica,
+    Arial, sans-serif;
+  color: #f0f0f0;
+  user-select: none;
+}
+
+/* ============================================
+ * Title bar
+ * ============================================ */
+
+.agent-window__titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+  -webkit-app-region: drag;
+  cursor: default;
+}
+
+.agent-window__close {
+  -webkit-app-region: no-drag;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  transition: color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.agent-window__close:hover {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* ============================================
+ * Context bar
+ * ============================================ */
+
+.context-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+.context-bar--loading .context-bar__label {
+  color: rgba(255, 255, 255, 0.3);
+  font-size: 11px;
+}
+
+.context-bar__app {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.7);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.context-bar__title {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.context-bar__url {
+  font-size: 10px;
+  color: rgba(100, 160, 255, 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.context-bar__title::before {
+  content: '—';
+  margin-right: 4px;
+  color: rgba(255, 255, 255, 0.2);
+}
+
+/* ============================================
+ * Chat messages area
+ * ============================================ */
+
+.agent-window__messages {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-behavior: smooth;
+}
+
+.agent-window__messages::-webkit-scrollbar {
+  width: 4px;
+}
+
+.agent-window__messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.agent-window__messages::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 2px;
+}
+
+.agent-window__empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.agent-window__empty p {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.3);
+  text-align: center;
+  line-height: 1.5;
+}
+
+/* ============================================
+ * Chat messages
+ * ============================================ */
+
+.chat-message {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-message--user {
+  align-items: flex-end;
+}
+
+.chat-message--assistant {
+  align-items: flex-start;
+}
+
+.chat-message__bubble {
+  position: relative;
+  max-width: 88%;
+  border-radius: 12px;
+  padding: 8px 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.chat-message--user .chat-message__bubble {
+  background: rgba(0, 122, 255, 0.75);
+}
+
+.chat-message--assistant .chat-message__bubble {
+  background: rgba(58, 58, 62, 0.85);
+}
+
+.chat-message__text {
+  font-size: 13px;
+  color: #f0f0f0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  margin: 0;
+}
+
+/* Blinking cursor for streaming message */
+.chat-message__cursor {
+  display: inline-block;
+  width: 2px;
+  height: 13px;
+  background: rgba(255, 255, 255, 0.7);
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: blink 0.8s step-end infinite;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+/* ============================================
+ * Input bar
+ * ============================================ */
+
+.input-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.input-bar__textarea {
+  flex: 1;
+  background: rgba(58, 58, 62, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  color: #f0f0f0;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 7px 10px;
+  resize: none;
+  outline: none;
+  max-height: 120px;
+  overflow-y: auto;
+  transition: border-color 0.15s ease;
+  /* Enable drag region to be skipped for this element */
+  -webkit-app-region: no-drag;
+}
+
+.input-bar__textarea::placeholder {
+  color: rgba(255, 255, 255, 0.25);
+}
+
+.input-bar__textarea:focus {
+  border-color: rgba(0, 122, 255, 0.5);
+}
+
+.input-bar__textarea::-webkit-scrollbar {
+  width: 0;
+  display: none;
+}
+
+.input-bar__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.input-bar__btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+  -webkit-app-region: no-drag;
+}
+
+.input-bar__btn--send {
+  background: rgba(0, 122, 255, 0.85);
+  color: #fff;
+}
+
+.input-bar__btn--send:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.input-bar__btn--send:not(:disabled):hover {
+  opacity: 0.9;
+  transform: scale(1.05);
+}
+
+.input-bar__btn--abort {
+  background: rgba(255, 69, 58, 0.75);
+  color: #fff;
+  font-size: 10px;
+}
+
+.input-bar__btn--abort:hover {
+  opacity: 0.9;
+}

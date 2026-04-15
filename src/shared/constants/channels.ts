@@ -26,4 +26,26 @@ export const IPC_CHANNELS = {
     /** Set content height for adaptive window sizing (Renderer -> Main) */
     SET_CONTENT_HEIGHT: 'floating-window:set-content-height',
   },
+  AGENT: {
+    /** Show agent window with context payload (Main -> Renderer) */
+    SHOW: 'agent:show',
+    /** Hide/close agent window (Renderer -> Main) */
+    HIDE: 'agent:hide',
+    /** Send user instruction to main process (Renderer -> Main) */
+    SEND_INSTRUCTION: 'agent:send-instruction',
+    /** Abort current running agent task (Renderer -> Main) */
+    ABORT: 'agent:abort',
+    /** Streamed text chunk from claude CLI (Main -> Renderer) */
+    STREAM_CHUNK: 'agent:stream-chunk',
+    /** Agent turn complete (Main -> Renderer) */
+    STREAM_DONE: 'agent:stream-done',
+    /** Agent error (Main -> Renderer) */
+    STREAM_ERROR: 'agent:stream-error',
+    /** Start STT for agent voice input (Renderer -> Main) */
+    STT_START: 'agent:stt-start',
+    /** Stop STT (Renderer -> Main) */
+    STT_STOP: 'agent:stt-stop',
+    /** STT transcript result (Main -> Renderer) */
+    STT_RESULT: 'agent:stt-result',
+  },
 } as const;
