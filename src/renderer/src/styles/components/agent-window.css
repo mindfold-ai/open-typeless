@@ -56,6 +56,30 @@
   color: rgba(255, 255, 255, 0.8);
 }
 
+.agent-window__titlebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+/* "+" new chat button */
+.agent-window__btn-new-chat {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+  transition: color 0.15s ease;
+}
+
+.agent-window__btn-new-chat:hover {
+  color: rgba(255, 255, 255, 0.7);
+}
+
 /* ============================================
  * Context bar
  * ============================================ */
@@ -135,8 +159,10 @@
 .agent-window__empty {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   padding: 20px;
 }
 
@@ -145,6 +171,11 @@
   color: rgba(255, 255, 255, 0.3);
   text-align: center;
   line-height: 1.5;
+}
+
+.agent-window__empty-hint {
+  font-size: 11px !important;
+  color: rgba(255, 255, 255, 0.15) !important;
 }
 
 /* ============================================
