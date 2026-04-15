@@ -354,3 +354,207 @@
   0%, 100% { box-shadow: 0 0 0 0 rgba(255, 69, 58, 0.4); }
   50% { box-shadow: 0 0 0 5px rgba(255, 69, 58, 0); }
 }
+
+/* ============================================
+ * Tab bar
+ * ============================================ */
+
+.agent-window__tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.agent-tab {
+  position: relative;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 6px 10px 5px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.agent-tab:hover {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.agent-tab--active {
+  color: rgba(255, 255, 255, 0.9);
+  border-bottom-color: rgba(0, 122, 255, 0.85);
+}
+
+/* New-summary dot badge */
+.agent-tab__dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(0, 122, 255, 0.9);
+  margin-left: 4px;
+  vertical-align: middle;
+  position: relative;
+  top: -1px;
+}
+
+/* ============================================
+ * History pane wrapper
+ * ============================================ */
+
+.agent-window__history-pane {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-window__history-pane::-webkit-scrollbar {
+  width: 4px;
+}
+
+.agent-window__history-pane::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.agent-window__history-pane::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 2px;
+}
+
+/* ============================================
+ * History view (container inside pane)
+ * ============================================ */
+
+.history-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.history-view--loading,
+.history-view--empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px;
+}
+
+.history-view--loading p,
+.history-view--empty p {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.3);
+  text-align: center;
+}
+
+.history-view__hint {
+  font-size: 11px !important;
+  color: rgba(255, 255, 255, 0.15) !important;
+  line-height: 1.5;
+}
+
+/* ============================================
+ * Day summary card
+ * ============================================ */
+
+.history-card {
+  background: rgba(58, 58, 62, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  user-select: none;
+}
+
+.history-card:hover {
+  background: rgba(70, 70, 76, 0.7);
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+.history-card--expanded {
+  background: rgba(58, 58, 62, 0.75);
+}
+
+.history-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+
+.history-card__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.history-card__date {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.history-card__turns {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.history-card__chevron {
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.3);
+  flex-shrink: 0;
+}
+
+.history-card__preview {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+
+.history-card--expanded .history-card__preview {
+  white-space: normal;
+  overflow: visible;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.history-card__body {
+  margin-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.history-card__line {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.history-card__timestamp {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.2);
+  margin: 4px 0 0;
+  text-align: right;
+}

@@ -14,7 +14,7 @@ import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import log from 'electron-log';
 import { IPC_CHANNELS } from '../../shared/constants/channels';
-import type { AgentContext, AgentStreamChunk } from '../../shared/types/agent';
+import type { AgentContext, AgentStreamChunk, DailySummary } from '../../shared/types/agent';
 
 const logger = log.scope('agent-window');
 
@@ -149,6 +149,14 @@ export class AgentWindowManager {
   sendSttResult(text: string): void {
     if (!this.window || this.window.isDestroyed()) return;
     this.window.webContents.send(IPC_CHANNELS.AGENT.STT_RESULT, text);
+  }
+
+  /**
+   * Notify the renderer that a new daily summary is available.
+   */
+  sendDailySummaryReady(summary: DailySummary): void {
+    if (!this.window || this.window.isDestroyed()) return;
+    this.window.webContents.send(IPC_CHANNELS.AGENT.DAILY_SUMMARY_READY, summary);
   }
 
   /**

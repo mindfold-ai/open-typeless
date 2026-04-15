@@ -47,5 +47,13 @@ export const IPC_CHANNELS = {
     STT_STOP: 'agent:stt-stop',
     /** STT transcript result (Main -> Renderer) */
     STT_RESULT: 'agent:stt-result',
+    /** Save current session messages to disk (Renderer -> Main) */
+    SAVE_SESSION: 'agent:save-session',
+    /** Load today's persisted session messages (Renderer -> Main, returns PersistedSession|null) */
+    GET_TODAY_SESSION: 'agent:get-today-session',
+    /** Get all daily summaries (Renderer -> Main, returns DailySummary[]) */
+    GET_DAILY_SUMMARIES: 'agent:get-daily-summaries',
+    /** Notify renderer that a new daily summary is ready (Main -> Renderer) */
+    DAILY_SUMMARY_READY: 'agent:daily-summary-ready',
   },
 } as const;
