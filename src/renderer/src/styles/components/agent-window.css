@@ -296,3 +296,30 @@
 .input-bar__btn--abort:hover {
   opacity: 0.9;
 }
+
+.input-bar__btn--mic {
+  background: rgba(58, 58, 62, 0.7);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+}
+
+.input-bar__btn--mic:hover:not(:disabled) {
+  background: rgba(80, 80, 86, 0.9);
+}
+
+.input-bar__btn--mic:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* Recording state: pulsing red ring */
+.input-bar__btn--mic-active {
+  background: rgba(255, 69, 58, 0.2);
+  color: #ff453a;
+  animation: mic-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 69, 58, 0.4); }
+  50% { box-shadow: 0 0 0 5px rgba(255, 69, 58, 0); }
+}

@@ -15,9 +15,6 @@ export const MEMORY_DIR = path.join(os.homedir(), '.feishu-agent');
 export const MEMORY_FILE = path.join(MEMORY_DIR, 'memory.json');
 const SCREENSHOTS_DIR = path.join(MEMORY_DIR, 'screenshots');
 
-/**
- * Persisted agent memory structure.
- */
 export interface AgentMemory {
   /** User-configurable preferences injected into every prompt */
   preferences: Record<string, string>;
@@ -41,13 +38,7 @@ const DEFAULT_MEMORY: AgentMemory = {
   learned_patterns: {},
 };
 
-/**
- * Manages read/write access to ~/.feishu-agent/memory.json.
- */
 export class MemoryService {
-  /**
-   * Ensure the memory directory (and screenshots sub-dir) exist.
-   */
   ensureDirectories(): void {
     if (!fs.existsSync(MEMORY_DIR)) {
       fs.mkdirSync(MEMORY_DIR, { recursive: true });
@@ -58,9 +49,6 @@ export class MemoryService {
     }
   }
 
-  /**
-   * Load memory from disk, returning defaults if the file doesn't exist.
-   */
   load(): AgentMemory {
     this.ensureDirectories();
     try {
@@ -76,24 +64,16 @@ export class MemoryService {
     }
   }
 
-  /**
-   * Persist memory to disk.
-   */
   save(memory: AgentMemory): void {
     this.ensureDirectories();
     fs.writeFileSync(MEMORY_FILE, JSON.stringify(memory, null, 2), 'utf-8');
   }
 
-  /**
-   * Append a completed action to the rolling history.
-   * Keeps only the most recent 20 entries.
-   */
   appendAction(instruction: string, result: string): void {
     const memory = this.load();
     memory.recent_actions.unshift({
       timestamp: Date.now(),
       instruction,
-      // Cap result size to avoid bloat
       result: result.slice(0, 300),
     });
     memory.recent_actions = memory.recent_actions.slice(0, 20);
@@ -102,15 +82,36 @@ export class MemoryService {
   }
 
   /**
-   * Path to the screenshots directory.
+   * Delete oldest screenshots, keeping only the `keep` most recent.
    */
+  rotateScreenshots(keep = 10): void {
+    this.ensureDirectories();
+    try {
+      const files = fs
+        .readdirSync(SCREENSHOTS_DIR)
+        .filter((f) => f.endsWith('.png'))
+        .map((f) => ({
+          name: f,
+          mtime: fs.statSync(path.join(SCREENSHOTS_DIR, f)).mtimeMs,
+        }))
+        .sort((a, b) => b.mtime - a.mtime); // newest first
+
+      const toDelete = files.slice(keep);
+      for (const file of toDelete) {
+        fs.unlinkSync(path.join(SCREENSHOTS_DIR, file.name));
+      }
+      if (toDelete.length > 0) {
+        logger.debug('Rotated screenshots', { deleted: toDelete.length });
+      }
+    } catch (err) {
+      logger.warn('Screenshot rotation failed', { err });
+    }
+  }
+
   get screenshotsDir(): string {
     this.ensureDirectories();
     return SCREENSHOTS_DIR;
   }
 }
 
-/**
- * Singleton instance.
- */
 export const memoryService = new MemoryService();

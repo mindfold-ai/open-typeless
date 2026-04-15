@@ -100,9 +100,11 @@ export function AgentWindow(): ReactNode {
 
   const handleSubmit = useCallback(
     async (instruction: string) => {
-      if (!context || isStreaming) return;
+      if (isStreaming) return;
 
-      // Add user message
+      // Use a fallback context if capture hasn't arrived yet
+      const activeContext = context ?? { appName: 'Unknown', windowTitle: '' };
+
       const userMsg: AgentMessage = {
         id: uuidv4(),
         role: 'user',
@@ -110,7 +112,6 @@ export function AgentWindow(): ReactNode {
         timestamp: Date.now(),
       };
 
-      // Add placeholder assistant message that will be filled via streaming
       const assistantId = uuidv4();
       const assistantMsg: AgentMessage = {
         id: assistantId,
@@ -124,7 +125,7 @@ export function AgentWindow(): ReactNode {
       setIsStreaming(true);
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
 
-      await window.api.agent.sendInstruction(instruction, context);
+      await window.api.agent.sendInstruction(instruction, activeContext);
     },
     [context, isStreaming],
   );
@@ -165,7 +166,7 @@ export function AgentWindow(): ReactNode {
       <div className="agent-window__messages">
         {messages.length === 0 && (
           <div className="agent-window__empty">
-            <p>你好！请输入指令，或按住麦克风说话。</p>
+            <p>你好！输入指令或点击 🎙 按钮语音输入。</p>
           </div>
         )}
         {messages.map((msg) => (

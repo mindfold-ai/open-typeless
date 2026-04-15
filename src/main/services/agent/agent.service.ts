@@ -10,9 +10,9 @@
  *   5. On process exit, emits 'done' with the full response text
  *   6. Persists the interaction to MemoryService
  *
- * Events:
+ * Events (permanent, registered once in agent.handler.ts):
  *   chunk  – { type: 'text' | 'tool_use', text?, toolName? }
- *   done   – full response string
+ *   done   – (no payload; response already accumulated by handler)
  *   error  – error message string
  */
 
@@ -26,8 +26,15 @@ import type { AgentMemory } from './memory.service';
 const logger = log.scope('agent-service');
 
 /**
- * Parses one line of claude stream-json output.
- * Returns { text } for text chunks, { toolName } for tool_use, or null to skip.
+ * Parses one NDJSON line from `claude --output-format stream-json`.
+ *
+ * Expected events:
+ *   { type: 'system', subtype: 'init', ... }  – ignored
+ *   { type: 'assistant', message: { content: [...] }, ... }  – text / tool_use
+ *   { type: 'result', result: '...', ... }  – final summary (ignored; already accumulated)
+ *   { type: 'tool', ... }  – tool output (ignored for display)
+ *
+ * Falls back to treating any non-JSON line as plain text.
  */
 function parseStreamLine(line: string): { text?: string; toolName?: string } | null {
   const trimmed = line.trim();
@@ -36,7 +43,6 @@ function parseStreamLine(line: string): { text?: string; toolName?: string } | n
   try {
     const obj = JSON.parse(trimmed) as Record<string, unknown>;
 
-    // Assistant message event
     if (obj.type === 'assistant') {
       const msg = obj.message as { content?: unknown[] } | undefined;
       if (!msg?.content) return null;
@@ -49,7 +55,7 @@ function parseStreamLine(line: string): { text?: string; toolName?: string } | n
         if (c.type === 'text' && typeof c.text === 'string') {
           textAccum += c.text;
         } else if (c.type === 'tool_use' && typeof c.name === 'string') {
-          toolNames.push(c.name);
+          toolNames.push(c.name as string);
         }
       }
 
@@ -62,15 +68,10 @@ function parseStreamLine(line: string): { text?: string; toolName?: string } | n
       return null;
     }
 
-    // Result event (final summary line)
-    if (obj.type === 'result' && typeof obj.result === 'string') {
-      return null; // already accumulated via assistant events
-    }
-
-    // System / tool events – ignore
+    // Ignore result/system/tool events
     return null;
   } catch {
-    // Not JSON – treat as plain text (e.g. older claude versions)
+    // Plain-text line (non-JSON) – treat as output text
     if (trimmed) {
       return { text: trimmed + '\n' };
     }
@@ -78,16 +79,13 @@ function parseStreamLine(line: string): { text?: string; toolName?: string } | n
   }
 }
 
-/**
- * Manages a single active claude CLI subprocess and emits streaming events.
- */
 export class AgentService extends EventEmitter {
   private proc: ReturnType<typeof spawn> | null = null;
   private running = false;
 
   /**
-   * Execute an agent turn.
-   * Resolves when the subprocess exits (or is aborted).
+   * Execute one agent turn. Resolves when the subprocess exits or is aborted.
+   * Progress is communicated via EventEmitter events (chunk / done / error).
    */
   async execute(instruction: string, context: AgentContext): Promise<void> {
     if (this.running) {
@@ -96,7 +94,7 @@ export class AgentService extends EventEmitter {
     }
 
     this.running = true;
-    logger.info('AgentService.execute', { instruction, app: context.appName });
+    logger.info('AgentService.execute', { instruction: instruction.slice(0, 80), app: context.appName });
 
     const memory = memoryService.load();
     const prompt = this.buildPrompt(instruction, context, memory);
@@ -115,7 +113,7 @@ export class AgentService extends EventEmitter {
       proc.stdout.on('data', (chunk: Buffer) => {
         buffer += chunk.toString();
         const lines = buffer.split('\n');
-        // Keep the last (potentially incomplete) line in the buffer
+        // Keep the (possibly incomplete) last line in the buffer
         buffer = lines.pop() ?? '';
 
         for (const line of lines) {
@@ -134,14 +132,15 @@ export class AgentService extends EventEmitter {
       });
 
       proc.stderr.on('data', (chunk: Buffer) => {
-        logger.warn('claude stderr', { data: chunk.toString().slice(0, 200) });
+        // claude CLI writes progress/status to stderr; log at debug level
+        logger.debug('claude stderr', { data: chunk.toString().slice(0, 300) });
       });
 
       proc.on('close', (code) => {
         this.running = false;
         this.proc = null;
 
-        // Flush any remaining buffer content
+        // Flush any remaining buffered content
         if (buffer.trim()) {
           const parsed = parseStreamLine(buffer);
           if (parsed?.text) {
@@ -152,33 +151,40 @@ export class AgentService extends EventEmitter {
 
         if (code === 0 || code === null) {
           memoryService.appendAction(instruction, fullResponse);
-          this.emit('done', fullResponse);
+          this.emit('done');
         } else {
           logger.warn('claude exited with non-zero code', { code });
-          this.emit('error', `Claude 退出，代码 ${code}`);
+          this.emit('error', `Claude 退出，代码 ${code}。请检查 claude CLI 配置。`);
         }
         resolve();
       });
 
-      proc.on('error', (err) => {
+      proc.on('error', (err: NodeJS.ErrnoException) => {
         this.running = false;
         this.proc = null;
-        logger.error('Failed to spawn claude', { err: err.message });
-        this.emit('error', `无法启动 claude CLI: ${err.message}`);
+        logger.error('Failed to spawn claude', { code: err.code, message: err.message });
+
+        const message =
+          err.code === 'ENOENT'
+            ? 'claude CLI 未找到。请先安装：npm install -g @anthropic-ai/claude-code，或确认 claude 在 PATH 中。'
+            : `无法启动 claude CLI: ${err.message}`;
+
+        this.emit('error', message);
         resolve();
       });
     });
   }
 
   /**
-   * Kill the current subprocess (if any).
+   * Kill the current subprocess if running.
    */
   abort(): void {
     if (this.proc) {
       this.proc.kill('SIGTERM');
       this.proc = null;
       this.running = false;
-      this.emit('done', '');
+      // Emit done so the renderer knows the turn is over
+      this.emit('done');
       logger.info('AgentService: aborted');
     }
   }
@@ -187,7 +193,7 @@ export class AgentService extends EventEmitter {
     return this.running;
   }
 
-  // ─── Prompt construction ───────────────────────────────────────────────────
+  // ─── Prompt construction ──────────────────────────────────────────────────
 
   private buildPrompt(instruction: string, context: AgentContext, memory: AgentMemory): string {
     const prefs = JSON.stringify(memory.preferences, null, 2);
@@ -204,13 +210,13 @@ export class AgentService extends EventEmitter {
       `应用：${context.appName}`,
       context.windowTitle ? `窗口：${context.windowTitle}` : '',
       context.url ? `URL：${context.url}` : '',
-      context.screenshotPath ? `截图已保存至：${context.screenshotPath}` : '',
+      context.screenshotPath ? `截图路径：${context.screenshotPath}` : '',
     ]
       .filter(Boolean)
       .join('\n');
 
     return `你是用户的 macOS 桌面 AI 助手。你可以使用以下工具：
-- Bash：运行 shell 命令（包括 \`lark\` CLI 操作飞书文档、wiki、消息等）
+- Bash：运行 shell 命令（包括 \`lark\` CLI 操作飞书）
 - WebFetch：获取网页内容
 - WebSearch：搜索网络
 - Read/Write：本地文件读写
@@ -228,14 +234,10 @@ ${recentActionsStr}
 ${instruction}
 
 注意：
-- 操作飞书前请先运行 \`which lark\` 确认 CLI 可用
-- 如需确认操作结果，可追加验证命令
+- 操作飞书前先运行 \`which lark\` 确认 CLI 可用
 - 回复请使用中文，简洁直接
-- 完成后给出简短的操作总结`;
+- 完成后给出一句话的操作总结`;
   }
 }
 
-/**
- * Singleton instance.
- */
 export const agentService = new AgentService();
