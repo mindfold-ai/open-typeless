@@ -173,7 +173,13 @@ export class AgentService extends EventEmitter {
     return new Promise<void>((resolve) => {
       const proc = spawn(
         this.claudeBin,
-        ['--print', '--output-format', 'stream-json', '--no-color', '-p', prompt],
+        [
+          '--print',
+          '--output-format', 'stream-json',
+          '--no-color',
+          '--dangerously-skip-permissions', // required when running without a TTY
+          '-p', prompt,
+        ],
         {
           env: { ...process.env, PATH: this.enhancedPath },
           shell: false,
@@ -183,6 +189,7 @@ export class AgentService extends EventEmitter {
       this.proc = proc;
       let fullResponse = '';
       let buffer = '';
+      let stderrBuf = '';
 
       proc.stdout.on('data', (chunk: Buffer) => {
         buffer += chunk.toString();
@@ -204,7 +211,9 @@ export class AgentService extends EventEmitter {
       });
 
       proc.stderr.on('data', (chunk: Buffer) => {
-        logger.debug('claude stderr', { data: chunk.toString().slice(0, 300) });
+        const data = chunk.toString();
+        stderrBuf += data;
+        logger.debug('claude stderr', { data: data.slice(0, 300) });
       });
 
       proc.on('close', (code) => {
@@ -223,8 +232,19 @@ export class AgentService extends EventEmitter {
           memoryService.appendAction(instruction, fullResponse);
           this.emit('done');
         } else {
-          logger.warn('claude exited non-zero', { code });
-          this.emit('error', `Claude 退出，代码 ${code}。请检查 claude CLI 配置。`);
+          logger.warn('claude exited non-zero', { code, stderr: stderrBuf.slice(0, 400) });
+          // Detect common failure modes and give actionable messages
+          const isAuthError =
+            stderrBuf.includes('auth') ||
+            stderrBuf.includes('login') ||
+            stderrBuf.includes('API key') ||
+            stderrBuf.includes('ANTHROPIC_API_KEY') ||
+            stderrBuf.includes('401') ||
+            stderrBuf.includes('403');
+          const message = isAuthError
+            ? `Claude CLI 未登录。请在终端运行: claude\n完成登录后重启 App。`
+            : `Claude 退出，代码 ${code}。\n请在终端运行 "claude --print -p test" 检查是否正常。\n${stderrBuf.slice(0, 200)}`;
+          this.emit('error', message);
         }
         resolve();
       });

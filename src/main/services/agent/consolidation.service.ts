@@ -145,7 +145,7 @@ export class ConsolidationService {
       const claudeBin = resolveClaude();
       const proc = spawn(
         claudeBin,
-        ['--print', '--output-format', 'text', '--no-color', '-p', prompt],
+        ['--print', '--output-format', 'text', '--no-color', '--dangerously-skip-permissions', '-p', prompt],
         { env: { ...process.env }, shell: false },
       );
 
