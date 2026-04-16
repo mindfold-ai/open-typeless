@@ -32,6 +32,10 @@ const AGENT_WINDOW_CONFIG = {
  */
 export class AgentWindowManager {
   private window: BrowserWindow | null = null;
+  /** Whether the renderer has finished its first load (React mounted). */
+  private rendererReady = false;
+  /** Context buffered until the renderer is ready. */
+  private pendingContext: AgentContext | null = null;
 
   /**
    * Create the agent window (hidden initially).
@@ -90,6 +94,18 @@ export class AgentWindowManager {
 
     this.window.on('closed', () => {
       this.window = null;
+      this.rendererReady = false;
+    });
+
+    // Flush any buffered context once the renderer has mounted.
+    this.window.webContents.on('did-finish-load', () => {
+      this.rendererReady = true;
+      if (this.pendingContext) {
+        this.window?.webContents.send(IPC_CHANNELS.AGENT.SHOW, {
+          context: this.pendingContext,
+        });
+        this.pendingContext = null;
+      }
     });
 
     logger.info('Agent window created');
@@ -97,16 +113,21 @@ export class AgentWindowManager {
 
   /**
    * Show the agent window and send the captured context to the renderer.
+   *
+   * If the renderer has not finished its first load yet, the context is
+   * buffered and flushed from the "did-finish-load" handler. This avoids
+   * a race where the context IPC arrives before React has subscribed.
    */
   showWithContext(context: AgentContext): void {
     if (!this.window) this.create();
     this.window?.show();
     this.window?.focus();
 
-    // Small delay to let the renderer mount before sending context
-    setTimeout(() => {
+    if (this.rendererReady) {
       this.window?.webContents.send(IPC_CHANNELS.AGENT.SHOW, { context });
-    }, 80);
+    } else {
+      this.pendingContext = context;
+    }
 
     logger.info('Agent window shown', { appName: context.appName });
   }

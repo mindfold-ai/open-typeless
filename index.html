@@ -2,12 +2,14 @@
 <html>
   <head>
     <meta charset="UTF-8" />
-    <title>Hello World!</title>
-
+    <title>open-typeless recorder</title>
   </head>
   <body>
-    <h1>💖 Hello World!</h1>
-    <p>Welcome to your Electron application.</p>
+    <!--
+      Hidden renderer: hosts the Web Audio API recorder. The window is
+      created with show:false and off-screen bounds, so nothing here is
+      ever visible. No React root is needed.
+    -->
     <script type="module" src="/src/renderer.ts"></script>
   </body>
 </html>
