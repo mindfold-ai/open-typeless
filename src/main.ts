@@ -7,6 +7,7 @@ import { setupAllIpcHandlers } from './main/ipc';
 import { floatingWindow, agentWindow } from './main/windows';
 import { pushToTalkService, agentVoiceService } from './main/services';
 import { contextCaptureService } from './main/services/agent';
+import { permissionsService } from './main/services/permissions';
 
 const logger = log.scope('main');
 
@@ -84,11 +85,23 @@ function createTray(): void {
   tray.setToolTip('open-typeless Agent  (⌘⇧Space)');
 
   const rebuildMenu = (): void => {
+    const micOk = permissionsService.getMicrophoneStatus() === 'granted';
+    const a11yOk = permissionsService.getAccessibilityStatus();
+    const allOk = micOk && a11yOk;
+
     const menu = Menu.buildFromTemplate([
       {
         label: agentWindow.isVisible() ? '隐藏 Agent 面板' : '打开 Agent 面板',
         accelerator: 'CommandOrControl+Shift+Space',
         click: () => void toggleAgentWindow(),
+      },
+      { type: 'separator' },
+      {
+        label: allOk ? '✅ 权限已授予' : '⚠️ 修复语音权限…',
+        click: () => void openPermissions(),
+        toolTip: allOk
+          ? '麦克风 + 辅助功能已授权'
+          : '点击检查并授予缺少的权限',
       },
       { type: 'separator' },
       {
@@ -111,6 +124,23 @@ function createTray(): void {
     win.on('show', rebuildMenu);
     win.on('hide', rebuildMenu);
   }
+}
+
+// ─── Permissions helper ───────────────────────────────────────────────────────
+
+async function openPermissions(): Promise<void> {
+  const micOk = permissionsService.getMicrophoneStatus() === 'granted';
+  const a11yOk = permissionsService.getAccessibilityStatus();
+
+  if (!micOk) {
+    const granted = await permissionsService.requestMicrophonePermission();
+    if (!granted) permissionsService.openSettings('microphone');
+  }
+  if (!a11yOk) {
+    permissionsService.getAccessibilityStatus(true); // prompts system dialog
+  }
+  // Input Monitoring always open manually
+  permissionsService.openSettings('inputMonitoring');
 }
 
 // ─── Agent window toggle ──────────────────────────────────────────────────────
@@ -146,7 +176,6 @@ function registerAgentHotkey(): void {
 
 app.on('ready', () => {
   // Hide the default Dock icon — the Tray icon is the only UI entry point.
-  // Comment this out if you want the app visible in the Dock too.
   if (process.platform === 'darwin') {
     app.dock?.hide();
   }
@@ -168,6 +197,16 @@ app.on('ready', () => {
 
   // Mode 3: Cmd+Shift+Space → capture context → agent panel
   registerAgentHotkey();
+
+  // Run startup permission check after a short delay so the tray is
+  // fully ready before any system dialogs appear.
+  setTimeout(() => {
+    void permissionsService.runStartupCheck().then((missing) => {
+      if (missing.length > 0) {
+        permissionsService.showPermissionNotification(missing);
+      }
+    });
+  }, 1500);
 
   logger.info('open-typeless ready. Press Cmd+Shift+Space to open Agent.');
 });
