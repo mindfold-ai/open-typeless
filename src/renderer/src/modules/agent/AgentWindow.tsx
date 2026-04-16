@@ -187,6 +187,10 @@ export function AgentWindow(): ReactNode {
     [context, isStreaming],
   );
 
+  const handleSelfTest = useCallback(() => {
+    void handleSubmit('请只回复“OK”，不要调用工具，不要解释。');
+  }, [handleSubmit]);
+
   const handleAbort = useCallback(() => {
     void window.api.agent.abort();
     setIsStreaming(false);
@@ -226,6 +230,15 @@ export function AgentWindow(): ReactNode {
       <div className="agent-window__titlebar">
         <ContextBar context={context} />
         <div className="agent-window__titlebar-actions">
+          {activeTab === 'chat' && !isStreaming && (
+            <button
+              className="agent-window__btn-self-test"
+              onClick={handleSelfTest}
+              title="运行 Claude 链路自检"
+            >
+              自检
+            </button>
+          )}
           {activeTab === 'chat' && messages.length > 0 && (
             <button
               className="agent-window__btn-new-chat"

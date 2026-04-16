@@ -15,12 +15,14 @@ const logger = log.scope('keyboard-service');
 export interface TriggerConfig {
   /** uiohook-napi key code */
   key: number;
-  /** Called when the key is first pressed */
-  onKeyDown: () => void;
-  /** Called when the key is released (after minRecordingMs) */
-  onKeyUp: () => void;
-  /** Minimum hold duration in ms before onKeyUp fires (default 200) */
-  minRecordingMs?: number;
+  /** Called when the key is released before the long-press threshold */
+  onShortPress?: () => void;
+  /** Called once when the key has been held past the long-press threshold */
+  onLongPressStart?: () => void;
+  /** Called when the key is released after a long press has started */
+  onLongPressEnd?: () => void;
+  /** Long-press threshold in ms (default 200) */
+  longPressMs?: number;
 }
 
 interface TriggerState {
@@ -28,6 +30,8 @@ interface TriggerState {
   downAt: number;
   lastDownAt: number;
   lastUpAt: number;
+  longPressTriggered: boolean;
+  longPressTimer: NodeJS.Timeout | null;
 }
 
 const DEBOUNCE_MS = 50;
@@ -47,7 +51,14 @@ export class KeyboardService {
   register(cfg: TriggerConfig): void {
     this.triggers.set(cfg.key, {
       cfg,
-      state: { isHeld: false, downAt: 0, lastDownAt: 0, lastUpAt: 0 },
+      state: {
+        isHeld: false,
+        downAt: 0,
+        lastDownAt: 0,
+        lastUpAt: 0,
+        longPressTriggered: false,
+        longPressTimer: null,
+      },
     });
 
     if (!this.isStarted) {
@@ -106,8 +117,14 @@ export class KeyboardService {
     state.isHeld = true;
     state.downAt = now;
     state.lastDownAt = now;
+    state.longPressTriggered = false;
 
-    cfg.onKeyDown();
+    const threshold = cfg.longPressMs ?? 200;
+    state.longPressTimer = setTimeout(() => {
+      if (!state.isHeld || state.longPressTriggered) return;
+      state.longPressTriggered = true;
+      cfg.onLongPressStart?.();
+    }, threshold);
   }
 
   private onKeyUp(keycode: number): void {
@@ -120,16 +137,21 @@ export class KeyboardService {
     if (now - state.lastUpAt < DEBOUNCE_MS) return;
 
     const held = now - state.downAt;
-    const min = cfg.minRecordingMs ?? 200;
     state.isHeld = false;
     state.lastUpAt = now;
+    if (state.longPressTimer) {
+      clearTimeout(state.longPressTimer);
+      state.longPressTimer = null;
+    }
 
-    if (held < min) {
-      logger.debug('Hold too short, ignoring', { held, min });
+    if (state.longPressTriggered) {
+      cfg.onLongPressEnd?.();
+      state.longPressTriggered = false;
       return;
     }
 
-    cfg.onKeyUp();
+    logger.debug('Short press detected', { keycode, held });
+    cfg.onShortPress?.();
   }
 }
 

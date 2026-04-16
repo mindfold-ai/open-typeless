@@ -13,6 +13,18 @@ import type { ASRConfig, ASRResult, ASRStatus } from '../../../shared/types/asr'
 
 const logger = log.scope('asr-service');
 
+function toFriendlyASRErrorMessage(error: Error): string {
+  if (error.message.includes('request and grant appid mismatch')) {
+    return '火山引擎配置错误：VOLCENGINE_APP_ID 和 VOLCENGINE_ACCESS_TOKEN 不属于同一个应用。请在火山引擎控制台里进入同一个 ASR 应用，重新复制这两个值。';
+  }
+
+  if (error.message.includes('WebSocket upgrade failed: 401')) {
+    return '火山引擎鉴权失败：请检查 APP_ID、Access Token、Resource ID 是否来自同一个已开通的大模型流式识别应用。';
+  }
+
+  return error.message;
+}
+
 /**
  * Event types emitted by ASRService.
  */
@@ -122,12 +134,16 @@ export class ASRService extends EventEmitter {
       logger.info('ASR session started successfully');
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
-      logger.error('Failed to connect to ASR service', { error: err.message });
+      const friendlyMessage = toFriendlyASRErrorMessage(err);
+      logger.error('Failed to connect to ASR service', {
+        error: err.message,
+        friendlyMessage,
+      });
       this.updateStatus('error');
-      this.emit('error', err);
-      floatingWindow.sendError(`Connection failed: ${err.message}`);
+      this.emit('error', new Error(friendlyMessage));
+      floatingWindow.sendError(friendlyMessage);
       this.cleanup();
-      throw err;
+      throw new Error(friendlyMessage);
     }
   }
 
@@ -223,10 +239,11 @@ export class ASRService extends EventEmitter {
     });
 
     this.client.on('error', (error) => {
-      logger.error('Volcengine client error', { message: error.message });
+      const friendlyMessage = toFriendlyASRErrorMessage(error);
+      logger.error('Volcengine client error', { message: error.message, friendlyMessage });
       this.updateStatus('error');
-      this.emit('error', error);
-      floatingWindow.sendError(error.message);
+      this.emit('error', new Error(friendlyMessage));
+      floatingWindow.sendError(friendlyMessage);
     });
   }
 

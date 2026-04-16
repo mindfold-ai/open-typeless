@@ -44,7 +44,7 @@ cp .env.example .env
 # 火山引擎豆包语音识别配置
 VOLCENGINE_APP_ID=你的APP_ID
 VOLCENGINE_ACCESS_TOKEN=你的Access_Token
-VOLCENGINE_RESOURCE_ID=volc.bigasr.sauc
+VOLCENGINE_RESOURCE_ID=volc.bigasr.sauc.duration
 ```
 
 ### 3. 获取火山引擎配置
@@ -54,8 +54,10 @@ VOLCENGINE_RESOURCE_ID=volc.bigasr.sauc
 3. 创建应用，获取 `APP_ID`
 4. 在「流式语音识别大模型」页面，点击眼睛图标获取 `Access Token`
 5. Resource ID 可选：
-   - `volc.bigasr.sauc` - 大模型 1.0 流式识别
-   - `volc.seedasr.sauc` - 大模型 2.0 流式识别 (推荐)
+   - `volc.bigasr.sauc.duration` - 大模型 1.0 小时版
+   - `volc.bigasr.sauc.concurrent` - 大模型 1.0 并发版
+   - `volc.seedasr.sauc.duration` - 大模型 2.0 小时版 (推荐)
+   - `volc.seedasr.sauc.concurrent` - 大模型 2.0 并发版
 
 ### 4. 启动应用
 

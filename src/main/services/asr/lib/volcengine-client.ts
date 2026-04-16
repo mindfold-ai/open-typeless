@@ -253,6 +253,7 @@ export class VolcengineClient extends EventEmitter {
   private connectionState: ConnectionState = 'disconnected';
   private requestId = '';
   private sequence = 0;
+  private closedByClient = false;
 
   constructor(config: VolcengineClientConfig) {
     super();
@@ -274,6 +275,7 @@ export class VolcengineClient extends EventEmitter {
     }
 
     this.reset();
+    this.closedByClient = false;
     this.updateState('connecting');
     this.emitStatus('connecting');
 
@@ -365,14 +367,26 @@ export class VolcengineClient extends EventEmitter {
       });
 
       this.ws.on('unexpected-response', (_request, response) => {
-        logger.error('Unexpected response', { statusCode: response.statusCode });
+        const logId = response.headers['x-tt-logid'];
+        logger.error('Unexpected response', {
+          statusCode: response.statusCode,
+          logId,
+          headers: response.headers,
+        });
 
         let body = '';
         response.on('data', (chunk: Buffer) => {
           body += chunk.toString();
         });
         response.on('end', () => {
-          logger.error('Response body', { body });
+          logger.error('Response body', { body, logId });
+          if (this.closedByClient) {
+            logger.warn('Handshake failed after client-side disconnect', {
+              statusCode: response.statusCode,
+              logId,
+            });
+            return;
+          }
           const err = new Error(`WebSocket upgrade failed: ${response.statusCode} - ${body}`);
           clearTimeout(connectionTimeout);
           this.updateState('error');
@@ -410,6 +424,7 @@ export class VolcengineClient extends EventEmitter {
 
   disconnect(): void {
     logger.info('Disconnecting', { requestId: this.requestId });
+    this.closedByClient = true;
     this.cleanup();
     this.updateState('disconnected');
     this.emitStatus('idle');
@@ -463,10 +478,23 @@ export class VolcengineClient extends EventEmitter {
 
   private cleanup(): void {
     if (this.ws) {
-      this.ws.removeAllListeners();
+      const ws = this.ws;
+      ws.removeAllListeners();
+      ws.on('error', (error: Error) => {
+        logger.debug('Ignored WebSocket error after cleanup', { error: error.message });
+      });
+      ws.on('unexpected-response', (_request, response) => {
+        logger.debug('Ignored unexpected response after cleanup', {
+          statusCode: response.statusCode,
+          logId: response.headers['x-tt-logid'],
+        });
+        response.resume();
+      });
       try {
-        if (this.ws.readyState === WebSocket.OPEN) {
-          this.ws.close();
+        if (ws.readyState === WebSocket.CONNECTING) {
+          ws.terminate();
+        } else if (ws.readyState === WebSocket.OPEN) {
+          ws.close();
         }
       } catch {
         // Ignore errors when closing

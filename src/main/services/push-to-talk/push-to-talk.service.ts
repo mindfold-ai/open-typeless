@@ -88,8 +88,12 @@ export class PushToTalkService {
     // Register keyboard hook for push-to-talk (hold Right Option → cursor insert)
     keyboardService.register({
       key: UiohookKey.AltRight,
-      onKeyDown: () => { void this.handleKeyDown(); },
-      onKeyUp: () => { void this.handleKeyUp(); },
+      onLongPressStart: () => { void this.handleKeyDown(); },
+      onLongPressEnd: () => { void this.handleKeyUp(); },
+      onShortPress: () => {
+        logger.debug('Push-to-talk short press ignored');
+      },
+      longPressMs: 200,
     });
 
     this.isInitialized = true;

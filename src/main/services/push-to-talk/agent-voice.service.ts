@@ -2,13 +2,8 @@
  * Agent Voice Service  (Mode 2).
  *
  * Flow:
- *   1. User holds Right Ctrl
- *   2. Floating window appears: "正在聆听 → Agent …"
- *   3. ASR session starts; floating window sends audio
- *   4. User releases Right Ctrl
- *   5. ASR stops, returns transcript
- *   6. Screen context is captured
- *   7. Agent panel opens and executes the voice instruction
+ *   - Short press Right Ctrl  -> open Agent panel immediately
+ *   - Long press Right Ctrl   -> start ASR after hold threshold, release to execute
  *
  * Configured via env:
  *   AGENT_VOICE_KEY=CtrlRight  (default; any UiohookKey name is valid)
@@ -39,6 +34,7 @@ export class AgentVoiceService {
   private isActive = false;
   private isInitialized = false;
   private triggerKey: number;
+  private readonly holdToRecordMs = 260;
 
   constructor() {
     this.triggerKey = resolveKey(process.env.AGENT_VOICE_KEY);
@@ -51,9 +47,10 @@ export class AgentVoiceService {
 
     keyboardService.register({
       key: this.triggerKey,
-      onKeyDown: () => { void this.handleKeyDown(); },
-      onKeyUp: () => { void this.handleKeyUp(); },
-      minRecordingMs: 300,
+      onShortPress: () => { void this.handleShortPress(); },
+      onLongPressStart: () => { void this.handleKeyDown(); },
+      onLongPressEnd: () => { void this.handleKeyUp(); },
+      longPressMs: this.holdToRecordMs,
     });
 
     this.isInitialized = true;
@@ -69,6 +66,21 @@ export class AgentVoiceService {
   }
 
   // ── Flow ──────────────────────────────────────────────────────────────────
+
+  private async handleShortPress(): Promise<void> {
+    if (this.isActive) return;
+
+    logger.info('Agent voice: SHORT PRESS -> open panel');
+
+    let context = { appName: 'Unknown', windowTitle: '' };
+    try {
+      context = await contextCaptureService.capture();
+    } catch {
+      logger.warn('Context capture failed for short press, using empty context');
+    }
+
+    agentWindow.showWithContext(context);
+  }
 
   private async handleKeyDown(): Promise<void> {
     if (this.isActive) return;

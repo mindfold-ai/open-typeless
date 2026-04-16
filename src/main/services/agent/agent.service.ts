@@ -175,8 +175,8 @@ export class AgentService extends EventEmitter {
         this.claudeBin,
         [
           '--print',
+          '--verbose',
           '--output-format', 'stream-json',
-          '--no-color',
           '--dangerously-skip-permissions', // required when running without a TTY
           '-p', prompt,
         ],
@@ -243,7 +243,7 @@ export class AgentService extends EventEmitter {
             stderrBuf.includes('403');
           const message = isAuthError
             ? `Claude CLI 未登录。请在终端运行: claude\n完成登录后重启 App。`
-            : `Claude 退出，代码 ${code}。\n请在终端运行 "claude --print -p test" 检查是否正常。\n${stderrBuf.slice(0, 200)}`;
+            : `Claude 退出，代码 ${code}。\n可先点击右上角“自检”重试；如仍失败，再在终端运行 "claude --print -p test"。\n${stderrBuf.slice(0, 200)}`;
           this.emit('error', message);
         }
         resolve();
