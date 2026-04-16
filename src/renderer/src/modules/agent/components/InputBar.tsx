@@ -8,12 +8,48 @@
  *   Escape        – abort running task (when streaming)
  *
  * Voice input:
- *   Click mic → hold → click again (or wait for stop) → STT result injected
- *   into textarea. Uses window.api.asr directly, bypassing the push-to-talk
- *   keyboard hook so the two flows don't interfere.
+ *   Uses the browser's built-in Web Speech API (Chromium / macOS native
+ *   recognition). No API credentials required. Falls back gracefully if
+ *   SpeechRecognition is not available.
  */
 
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react';
+
+// Web Speech API types (not in default TS DOM lib for older targets)
+interface SpeechRecognitionEvent extends Event {
+  results: SpeechRecognitionResultList;
+}
+interface SpeechRecognitionErrorEvent extends Event {
+  error: string;
+}
+interface SpeechRecognitionInstance extends EventTarget {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start(): void;
+  stop(): void;
+  onresult: ((e: SpeechRecognitionEvent) => void) | null;
+  onerror: ((e: SpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+}
+function createRecognition(): SpeechRecognitionInstance | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any;
+    const Ctor: (new () => SpeechRecognitionInstance) | undefined =
+      w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Ctor) return null;
+    const r = new Ctor();
+    r.lang = 'zh-CN';
+    r.continuous = false;
+    r.interimResults = true;
+    return r;
+  } catch {
+    return null;
+  }
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
 
 interface InputBarProps {
   onSubmit: (text: string) => void;
@@ -33,7 +69,9 @@ export function InputBar({
 }: InputBarProps): ReactNode {
   const [value, setValue] = useState('');
   const [isRecording, setIsRecording] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   // Auto-focus on mount
   useEffect(() => {
@@ -47,23 +85,6 @@ export function InputBar({
       textareaRef.current?.focus();
     }
   }, [pendingSttText]);
-
-  // Subscribe to ASR results while recording in agent mode
-  useEffect(() => {
-    if (!isRecording) return;
-
-    const unsub = window.api.asr.onResult((result) => {
-      if (result.isFinal && result.text) {
-        setValue((prev) => (prev ? prev + ' ' + result.text : result.text));
-        textareaRef.current?.focus();
-        // Auto-stop after final result
-        void window.api.asr.stop();
-        setIsRecording(false);
-      }
-    });
-
-    return unsub;
-  }, [isRecording]);
 
   // Auto-resize textarea height
   const handleChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -100,19 +121,69 @@ export function InputBar({
     }
   }, [value, disabled, onSubmit]);
 
-  const handleMicClick = useCallback(async () => {
+  const handleMicClick = useCallback(() => {
+    setMicError(null);
+
     if (isRecording) {
-      // Stop recording
-      await window.api.asr.stop();
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
       setIsRecording(false);
-    } else {
-      // Start recording
-      try {
-        await window.api.asr.start();
-        setIsRecording(true);
-      } catch {
-        setIsRecording(false);
+      return;
+    }
+
+    const recognition = createRecognition();
+    if (!recognition) {
+      setMicError('当前环境不支持语音识别');
+      return;
+    }
+
+    let interim = '';
+
+    recognition.onresult = (e) => {
+      let finalText = '';
+      interim = '';
+      for (let i = 0; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          finalText += e.results[i][0].transcript;
+        } else {
+          interim += e.results[i][0].transcript;
+        }
       }
+      // Show interim in textarea while speaking
+      if (interim || finalText) {
+        setValue((prev) => {
+          const base = finalText ? prev + finalText : prev;
+          return finalText ? base : prev + interim;
+        });
+      }
+      if (finalText) {
+        setValue((prev) => prev.trim() ? prev : finalText);
+        textareaRef.current?.focus();
+      }
+    };
+
+    recognition.onerror = (e) => {
+      if (e.error === 'not-allowed') {
+        setMicError('请在系统设置中允许麦克风权限');
+      } else {
+        setMicError(`语音识别出错: ${e.error}`);
+      }
+      recognitionRef.current = null;
+      setIsRecording(false);
+    };
+
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      setIsRecording(false);
+      textareaRef.current?.focus();
+    };
+
+    try {
+      recognition.start();
+      recognitionRef.current = recognition;
+      setIsRecording(true);
+    } catch (err) {
+      setMicError('无法启动语音识别');
     }
   }, [isRecording]);
 
@@ -128,12 +199,19 @@ export function InputBar({
         rows={1}
         spellCheck={false}
       />
+
+      {micError && (
+        <div className="input-bar__mic-error" title={micError}>
+          ⚠️
+        </div>
+      )}
+
       <div className="input-bar__actions">
-        {/* Mic button for voice input */}
+        {/* Mic button — Web Speech API, no credentials needed */}
         <button
           className={`input-bar__btn input-bar__btn--mic${isRecording ? ' input-bar__btn--mic-active' : ''}`}
           onClick={handleMicClick}
-          title={isRecording ? '停止录音' : '语音输入'}
+          title={isRecording ? '停止录音' : '语音输入 (macOS 内置识别)'}
           disabled={isStreaming}
         >
           {isRecording ? '⏹' : '🎙'}

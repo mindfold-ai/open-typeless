@@ -5,7 +5,7 @@ import started from 'electron-squirrel-startup';
 import log from 'electron-log';
 import { setupAllIpcHandlers } from './main/ipc';
 import { floatingWindow, agentWindow } from './main/windows';
-import { pushToTalkService } from './main/services';
+import { pushToTalkService, agentVoiceService } from './main/services';
 import { contextCaptureService } from './main/services/agent';
 
 const logger = log.scope('main');
@@ -106,9 +106,13 @@ app.on('ready', () => {
   floatingWindow.create();
   agentWindow.create();
 
-  // Push-to-talk (Right-Option hold → ASR → cursor insert)
+  // Mode 1: Hold Right Option → ASR → cursor insert (push-to-talk)
   pushToTalkService.initialize();
 
+  // Mode 2: Hold Right Ctrl → ASR → AI agent execute (agent voice mode)
+  agentVoiceService.initialize();
+
+  // Mode 3: Cmd+Shift+Space → capture context → agent panel
   registerAgentHotkey();
 
   logger.info('open-typeless ready. Press Cmd+Shift+Space to open Agent.');
@@ -124,6 +128,7 @@ app.on('window-all-closed', () => {
 function cleanup(): void {
   globalShortcut.unregisterAll();
   pushToTalkService.dispose();
+  agentVoiceService.dispose();
   floatingWindow.destroy();
   agentWindow.destroy();
   tray?.destroy();

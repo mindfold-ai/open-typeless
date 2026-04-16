@@ -29,7 +29,7 @@ export type {
 
 // Keyboard Service
 export { KeyboardService, keyboardService } from './keyboard';
-export type { KeyboardConfig } from './keyboard';
+export type { TriggerConfig } from './keyboard';
 
 // Text Input Service
 export { TextInputService, textInputService } from './text-input';
@@ -40,5 +40,5 @@ export { PermissionsService, permissionsService } from './permissions';
 export type { PermissionStatus, PermissionType, MediaAccessStatus } from './permissions';
 
 // Push-to-Talk Service
-export { PushToTalkService, pushToTalkService } from './push-to-talk';
+export { PushToTalkService, pushToTalkService, AgentVoiceService, agentVoiceService } from './push-to-talk';
 export type { PushToTalkConfig } from './push-to-talk';

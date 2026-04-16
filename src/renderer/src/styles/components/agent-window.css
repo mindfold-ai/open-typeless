@@ -343,6 +343,12 @@
   cursor: not-allowed;
 }
 
+.input-bar__mic-error {
+  font-size: 14px;
+  cursor: default;
+  flex-shrink: 0;
+}
+
 /* Recording state: pulsing red ring */
 .input-bar__btn--mic-active {
   background: rgba(255, 69, 58, 0.2);
