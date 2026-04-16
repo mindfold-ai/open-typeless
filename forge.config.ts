@@ -23,6 +23,9 @@ const config: ForgeConfig = {
     asar: {
       unpack: '*.{node,dll}',
     },
+    // Bundle the tray icon next to the packaged app. main.ts reads it via
+    // `process.resourcesPath/assets/tray-icon.png` when app.isPackaged is true.
+    extraResource: ['./assets/tray-icon.png'],
   },
   rebuildConfig: {
     force: true,
