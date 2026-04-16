@@ -1,133 +1,140 @@
 import 'dotenv/config';
-import { app, BrowserWindow, globalShortcut } from 'electron';
+import { app, Tray, Menu, nativeImage, globalShortcut } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import log from 'electron-log';
 import { setupAllIpcHandlers } from './main/ipc';
 import { floatingWindow, agentWindow } from './main/windows';
-import { pushToTalkService } from './main/services';
+import { pushToTalkService, agentVoiceService } from './main/services';
 import { contextCaptureService } from './main/services/agent';
 
 const logger = log.scope('main');
 
-// Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
   app.quit();
 }
 
-// Setup IPC handlers before app is ready
+// IPC handlers must be registered before any window is created
 setupAllIpcHandlers();
 
-const createWindow = () => {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 800,
-    height: 600,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-    },
-  });
+let tray: Tray | null = null;
 
-  // and load the index.html of the app.
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-  } else {
-    mainWindow.loadFile(
-      path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
-    );
+// ─── Tray icon ────────────────────────────────────────────────────────────────
+
+function createTray(): void {
+  // Use the bundled init.png as the tray icon.
+  // In production the icon lives next to the app bundle; in dev use the assets folder.
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'assets', 'tray-icon.png')
+    : path.join(__dirname, '..', 'assets', 'tray-icon.png');
+
+  // Fall back to a built-in empty image if the file is missing
+  let icon: Electron.NativeImage;
+  try {
+    icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  } catch {
+    icon = nativeImage.createEmpty();
   }
 
-  // Open DevTools in development only
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    mainWindow.webContents.openDevTools();
+  tray = new Tray(icon);
+  tray.setToolTip('open-typeless Agent  (⌘⇧Space)');
+
+  const rebuildMenu = (): void => {
+    const menu = Menu.buildFromTemplate([
+      {
+        label: agentWindow.isVisible() ? '隐藏 Agent 面板' : '打开 Agent 面板',
+        accelerator: 'CommandOrControl+Shift+Space',
+        click: () => void toggleAgentWindow(),
+      },
+      { type: 'separator' },
+      {
+        label: '退出',
+        accelerator: 'CommandOrControl+Q',
+        click: () => app.quit(),
+      },
+    ]);
+    tray!.setContextMenu(menu);
+  };
+
+  rebuildMenu();
+
+  // Left-click toggles the agent window
+  tray.on('click', () => void toggleAgentWindow());
+}
+
+// ─── Agent window toggle ──────────────────────────────────────────────────────
+
+async function toggleAgentWindow(): Promise<void> {
+  if (agentWindow.isVisible()) {
+    agentWindow.hide();
+    return;
   }
-
-  // Create the floating ASR window (hidden initially)
-  floatingWindow.create();
-
-  // Pre-create the agent window so it loads faster on first open
-  agentWindow.create();
-
-  // Initialize push-to-talk service after windows are created
-  pushToTalkService.initialize();
-
-  // Register the global agent hotkey: Ctrl+Shift+Space
-  // Note: On macOS, Ctrl+Space is taken by input method switching.
-  // Ctrl+Shift+Space is a safe default. Users can remap in System Settings.
-  registerAgentHotkey();
-};
-
-/**
- * Register the global hotkey that toggles the AI agent panel.
- * Uses CommandOrControl+Shift+Space as the default.
- */
-function registerAgentHotkey(): void {
-  const hotkey = process.env.AGENT_HOTKEY ?? 'CommandOrControl+Shift+Space';
-
-  const registered = globalShortcut.register(hotkey, async () => {
-    if (agentWindow.isVisible()) {
-      agentWindow.hide();
-      return;
-    }
-
-    logger.info('Agent hotkey pressed – capturing context');
-
-    try {
-      const context = await contextCaptureService.capture();
-      agentWindow.showWithContext(context);
-    } catch (err) {
-      logger.error('Context capture failed', { err });
-      // Still show the window with empty context
-      agentWindow.showWithContext({ appName: 'Unknown', windowTitle: '' });
-    }
-  });
-
-  if (registered) {
-    logger.info('Agent hotkey registered', { hotkey });
-  } else {
-    logger.warn('Failed to register agent hotkey – may be taken by another app', { hotkey });
+  logger.info('Showing agent window – capturing context');
+  try {
+    const context = await contextCaptureService.capture();
+    agentWindow.showWithContext(context);
+  } catch (err) {
+    logger.error('Context capture failed', { err });
+    agentWindow.showWithContext({ appName: 'Unknown', windowTitle: '' });
   }
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-app.on('ready', createWindow);
+// ─── Hotkey ───────────────────────────────────────────────────────────────────
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+function registerAgentHotkey(): void {
+  const hotkey = process.env.AGENT_HOTKEY ?? 'CommandOrControl+Shift+Space';
+  const registered = globalShortcut.register(hotkey, () => void toggleAgentWindow());
+  if (registered) {
+    logger.info('Agent hotkey registered', { hotkey });
+  } else {
+    logger.warn('Failed to register hotkey – may be taken by another app', { hotkey });
+  }
+}
+
+// ─── App lifecycle ────────────────────────────────────────────────────────────
+
+app.on('ready', () => {
+  // Hide the default Dock icon — the Tray icon is the only UI entry point.
+  // Comment this out if you want the app visible in the Dock too.
+  if (process.platform === 'darwin') {
+    app.dock?.hide();
+  }
+
+  createTray();
+
+  // Pre-create both floating windows (hidden) so first open is instant
+  floatingWindow.create();
+  agentWindow.create();
+
+  // Mode 1: Hold Right Option → ASR → cursor insert (push-to-talk)
+  pushToTalkService.initialize();
+
+  // Mode 2: Hold Right Ctrl → ASR → AI agent execute (agent voice mode)
+  agentVoiceService.initialize();
+
+  // Mode 3: Cmd+Shift+Space → capture context → agent panel
+  registerAgentHotkey();
+
+  logger.info('open-typeless ready. Press Cmd+Shift+Space to open Agent.');
+});
+
+// On macOS never quit when all windows close — the tray keeps the app alive
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
 });
 
-// Cleanup function for graceful shutdown
 function cleanup(): void {
   globalShortcut.unregisterAll();
   pushToTalkService.dispose();
+  agentVoiceService.dispose();
   floatingWindow.destroy();
   agentWindow.destroy();
+  tray?.destroy();
 }
 
-// Clean up before quitting
 app.on('before-quit', cleanup);
 
-// Handle SIGINT (Ctrl+C) and SIGTERM for graceful shutdown
-process.on('SIGINT', () => {
-  cleanup();
-  app.quit();
-});
-
-process.on('SIGTERM', () => {
-  cleanup();
-  app.quit();
-});
-
-app.on('activate', () => {
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow();
-  }
-});
+process.on('SIGINT', () => { cleanup(); app.quit(); });
+process.on('SIGTERM', () => { cleanup(); app.quit(); });

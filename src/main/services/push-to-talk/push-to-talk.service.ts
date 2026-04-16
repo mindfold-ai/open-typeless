@@ -16,7 +16,7 @@
 
 import { BrowserWindow } from 'electron';
 import log from 'electron-log';
-import { keyboardService } from '../keyboard';
+import { keyboardService, UiohookKey } from '../keyboard';
 import { textInputService } from '../text-input';
 import { asrService } from '../asr';
 import { permissionsService } from '../permissions';
@@ -85,11 +85,16 @@ export class PushToTalkService {
     // Log permission status for debugging
     permissionsService.logPermissionStatus();
 
-    // Register keyboard hooks
-    keyboardService.register(
-      () => this.handleKeyDown(),
-      () => this.handleKeyUp()
-    );
+    // Register keyboard hook for push-to-talk (hold Right Option → cursor insert)
+    keyboardService.register({
+      key: UiohookKey.AltRight,
+      onLongPressStart: () => { void this.handleKeyDown(); },
+      onLongPressEnd: () => { void this.handleKeyUp(); },
+      onShortPress: () => {
+        logger.debug('Push-to-talk short press ignored');
+      },
+      longPressMs: 200,
+    });
 
     this.isInitialized = true;
     logger.info('PushToTalkService initialized');
@@ -113,8 +118,8 @@ export class PushToTalkService {
       });
     }
 
-    // Unregister keyboard hooks
-    keyboardService.unregister();
+    // Unregister this trigger key only
+    keyboardService.unregister(UiohookKey.AltRight);
 
     this.isInitialized = false;
     logger.info('PushToTalkService disposed');

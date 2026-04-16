@@ -1,12 +1,14 @@
 /**
  * AgentWindow Component.
- * The main AI Agent panel rendered in the floating agent window.
+ * Main AI Agent panel — streaming chat UI with history shell.
  *
- * Responsibilities:
- * - Subscribes to IPC events (show, stream chunks, done, error)
- * - Manages chat history (user messages + streaming assistant messages)
- * - Provides text input + voice input affordances
- * - Handles close / abort
+ * Tabs:
+ *   "对话" — live chat, persisted across window hide/show
+ *   "历史" — daily summary cards (auto-consolidated each morning)
+ *
+ * Session persistence:
+ *   Messages are saved to disk on each new message (debounced 500 ms).
+ *   On first mount, today's session is restored from disk.
  */
 
 import {
@@ -17,32 +19,74 @@ import {
   type ReactNode,
 } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import type { AgentContext, AgentMessage } from '../../../../shared/types/agent';
+import type { AgentContext, AgentMessage, DailySummary } from '../../../../shared/types/agent';
 import { ContextBar } from './components/ContextBar';
 import { ChatMessage } from './components/ChatMessage';
 import { InputBar } from './components/InputBar';
+import { HistoryView } from './components/HistoryView';
+
+type Tab = 'chat' | 'history';
 
 export function AgentWindow(): ReactNode {
+  const [activeTab, setActiveTab] = useState<Tab>('chat');
   const [context, setContext] = useState<AgentContext | null>(null);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [pendingSttText, setPendingSttText] = useState<string | undefined>();
+  const [latestSummary, setLatestSummary] = useState<DailySummary | null>(null);
+  const [historyBadge, setHistoryBadge] = useState(false);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  // Ref to the current streaming message id so we can append to it
   const streamingIdRef = useRef<string | null>(null);
+  /** Debounce timer for session saves */
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ── Scroll to bottom on new messages ──────────────────────────────────────
+  // ── Restore today's session on first mount ─────────────────────────────
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    void window.api.agent.getTodaySession().then((session) => {
+      if (session && session.messages.length > 0) {
+        // Strip any interrupted streaming flags — they're stale
+        setMessages(session.messages.map((m) => ({ ...m, isStreaming: false })));
+      }
+    });
+  }, []);
 
-  // ── IPC subscriptions ──────────────────────────────────────────────────────
+  // ── Auto-scroll ────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (activeTab === 'chat') {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, activeTab]);
+
+  // ── Session auto-save (debounced, only when not streaming) ─────────────
+  useEffect(() => {
+    if (isStreaming) return; // wait until turn is complete
+    if (messages.length === 0) return;
+
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      void window.api.agent.saveSession(messages);
+    }, 500);
+
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [messages, isStreaming]);
+
+  // ── IPC subscriptions ──────────────────────────────────────────────────
   useEffect(() => {
     const unsubShow = window.api.agent.onShow((payload) => {
       setContext(payload.context);
-      setMessages([]);
       setIsStreaming(false);
-      streamingIdRef.current = null;
+      if (streamingIdRef.current) {
+        const id = streamingIdRef.current;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === id ? { ...m, isStreaming: false, content: m.content + ' *(中断)*' } : m,
+          ),
+        );
+        streamingIdRef.current = null;
+      }
     });
 
     const unsubChunk = window.api.agent.onStreamChunk((chunk) => {
@@ -83,8 +127,15 @@ export function AgentWindow(): ReactNode {
 
     const unsubStt = window.api.agent.onSttResult((text) => {
       setPendingSttText(text);
-      // Reset after a tick so the InputBar can pick it up
       setTimeout(() => setPendingSttText(undefined), 50);
+    });
+
+    const unsubSummary = window.api.agent.onDailySummaryReady((summary) => {
+      setLatestSummary(summary);
+      // Show a dot badge on the history tab if the user is on chat tab
+      if (activeTab === 'chat') {
+        setHistoryBadge(true);
+      }
     });
 
     return () => {
@@ -93,16 +144,22 @@ export function AgentWindow(): ReactNode {
       unsubDone();
       unsubError();
       unsubStt();
+      unsubSummary();
     };
+  }, [activeTab]);
+
+  // ── Tab switch: clear badge when user opens history ────────────────────
+  const handleTabChange = useCallback((tab: Tab) => {
+    setActiveTab(tab);
+    if (tab === 'history') setHistoryBadge(false);
   }, []);
 
-  // ── Actions ───────────────────────────────────────────────────────────────
+  // ── Actions ────────────────────────────────────────────────────────────
 
   const handleSubmit = useCallback(
     async (instruction: string) => {
       if (isStreaming) return;
 
-      // Use a fallback context if capture hasn't arrived yet
       const activeContext = context ?? { appName: 'Unknown', windowTitle: '' };
 
       const userMsg: AgentMessage = {
@@ -130,6 +187,10 @@ export function AgentWindow(): ReactNode {
     [context, isStreaming],
   );
 
+  const handleSelfTest = useCallback(() => {
+    void handleSubmit('请只回复“OK”，不要调用工具，不要解释。');
+  }, [handleSubmit]);
+
   const handleAbort = useCallback(() => {
     void window.api.agent.abort();
     setIsStreaming(false);
@@ -138,7 +199,7 @@ export function AgentWindow(): ReactNode {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === id
-            ? { ...m, content: m.content + '\n\n*（已中止）*', isStreaming: false }
+            ? { ...m, content: m.content + '\n\n*(已中止)*', isStreaming: false }
             : m,
         ),
       );
@@ -150,39 +211,98 @@ export function AgentWindow(): ReactNode {
     void window.api.agent.hide();
   }, []);
 
-  // ── Render ────────────────────────────────────────────────────────────────
+  const handleNewChat = useCallback(() => {
+    if (isStreaming) {
+      void window.api.agent.abort();
+      setIsStreaming(false);
+      streamingIdRef.current = null;
+    }
+    setMessages([]);
+    // Clear today's session file too
+    void window.api.agent.saveSession([]);
+  }, [isStreaming]);
+
+  // ── Render ─────────────────────────────────────────────────────────────
 
   return (
     <div className="agent-window">
-      {/* Title bar */}
+      {/* ── Title bar ── */}
       <div className="agent-window__titlebar">
         <ContextBar context={context} />
-        <button className="agent-window__close" onClick={handleClose} title="关闭">
-          ×
+        <div className="agent-window__titlebar-actions">
+          {activeTab === 'chat' && !isStreaming && (
+            <button
+              className="agent-window__btn-self-test"
+              onClick={handleSelfTest}
+              title="运行 Claude 链路自检"
+            >
+              自检
+            </button>
+          )}
+          {activeTab === 'chat' && messages.length > 0 && (
+            <button
+              className="agent-window__btn-new-chat"
+              onClick={handleNewChat}
+              title="新对话"
+            >
+              +
+            </button>
+          )}
+          <button className="agent-window__close" onClick={handleClose} title="隐藏 (再按热键恢复)">
+            ×
+          </button>
+        </div>
+      </div>
+
+      {/* ── Tab bar ── */}
+      <div className="agent-window__tabs">
+        <button
+          className={`agent-tab${activeTab === 'chat' ? ' agent-tab--active' : ''}`}
+          onClick={() => handleTabChange('chat')}
+        >
+          对话
+        </button>
+        <button
+          className={`agent-tab${activeTab === 'history' ? ' agent-tab--active' : ''}${historyBadge ? ' agent-tab--badge' : ''}`}
+          onClick={() => handleTabChange('history')}
+        >
+          历史
+          {historyBadge && <span className="agent-tab__dot" />}
         </button>
       </div>
 
-      {/* Chat history */}
-      <div className="agent-window__messages">
-        {messages.length === 0 && (
-          <div className="agent-window__empty">
-            <p>你好！输入指令或点击 🎙 按钮语音输入。</p>
+      {/* ── Chat pane ── */}
+      {activeTab === 'chat' && (
+        <>
+          <div className="agent-window__messages">
+            {messages.length === 0 && (
+              <div className="agent-window__empty">
+                <p>你好！输入指令或点击 🎙 按钮语音输入。</p>
+                <p className="agent-window__empty-hint">Cmd+Shift+Space 可随时唤起 / 隐藏</p>
+              </div>
+            )}
+            {messages.map((msg) => (
+              <ChatMessage key={msg.id} message={msg} />
+            ))}
+            <div ref={messagesEndRef} />
           </div>
-        )}
-        {messages.map((msg) => (
-          <ChatMessage key={msg.id} message={msg} />
-        ))}
-        <div ref={messagesEndRef} />
-      </div>
 
-      {/* Input bar */}
-      <InputBar
-        onSubmit={handleSubmit}
-        onAbort={handleAbort}
-        disabled={isStreaming}
-        isStreaming={isStreaming}
-        pendingSttText={pendingSttText}
-      />
+          <InputBar
+            onSubmit={handleSubmit}
+            onAbort={handleAbort}
+            disabled={isStreaming}
+            isStreaming={isStreaming}
+            pendingSttText={pendingSttText}
+          />
+        </>
+      )}
+
+      {/* ── History pane ── */}
+      {activeTab === 'history' && (
+        <div className="agent-window__history-pane">
+          <HistoryView latestSummary={latestSummary} />
+        </div>
+      )}
     </div>
   );
 }

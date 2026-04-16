@@ -8,9 +8,9 @@
  *   Escape        – abort running task (when streaming)
  *
  * Voice input:
- *   Click mic → hold → click again (or wait for stop) → STT result injected
- *   into textarea. Uses window.api.asr directly, bypassing the push-to-talk
- *   keyboard hook so the two flows don't interfere.
+ *   Click mic → starts Volcengine ASR session via window.api.asr.
+ *   On final transcript, text is appended to the textarea.
+ *   Requires VOLCENGINE_APP_ID + VOLCENGINE_ACCESS_TOKEN in .env.
  */
 
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react';
@@ -102,11 +102,9 @@ export function InputBar({
 
   const handleMicClick = useCallback(async () => {
     if (isRecording) {
-      // Stop recording
       await window.api.asr.stop();
       setIsRecording(false);
     } else {
-      // Start recording
       try {
         await window.api.asr.start();
         setIsRecording(true);
@@ -129,11 +127,11 @@ export function InputBar({
         spellCheck={false}
       />
       <div className="input-bar__actions">
-        {/* Mic button for voice input */}
+        {/* Mic button for voice input (Volcengine ASR) */}
         <button
           className={`input-bar__btn input-bar__btn--mic${isRecording ? ' input-bar__btn--mic-active' : ''}`}
           onClick={handleMicClick}
-          title={isRecording ? '停止录音' : '语音输入'}
+          title={isRecording ? '停止录音' : '语音输入 (需配置 .env 中的 VOLCENGINE_ACCESS_TOKEN)'}
           disabled={isStreaming}
         >
           {isRecording ? '⏹' : '🎙'}

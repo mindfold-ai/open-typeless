@@ -9,7 +9,14 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from './shared/constants/channels';
 import type { ASRConfig, ASRResult, ASRStatus } from './shared/types/asr';
-import type { AgentContext, AgentStreamChunk, AgentContextReadyPayload } from './shared/types/agent';
+import type {
+  AgentContext,
+  AgentStreamChunk,
+  AgentContextReadyPayload,
+  AgentMessage,
+  DailySummary,
+  PersistedSession,
+} from './shared/types/agent';
 
 /**
  * ASR API exposed to the renderer process.
@@ -141,6 +148,35 @@ const agentApi = {
     };
     ipcRenderer.on(IPC_CHANNELS.AGENT.STT_RESULT, handler);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.AGENT.STT_RESULT, handler);
+  },
+
+  /**
+   * Save today's session messages to disk.
+   */
+  saveSession: (messages: AgentMessage[]): Promise<{ success: boolean }> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AGENT.SAVE_SESSION, messages),
+
+  /**
+   * Load today's persisted session (may be null on first open of the day).
+   */
+  getTodaySession: (): Promise<PersistedSession | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AGENT.GET_TODAY_SESSION),
+
+  /**
+   * Get all daily summaries (newest first).
+   */
+  getDailySummaries: (): Promise<DailySummary[]> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AGENT.GET_DAILY_SUMMARIES),
+
+  /**
+   * Subscribe to daily summary ready events (fires after background consolidation).
+   */
+  onDailySummaryReady: (callback: (summary: DailySummary) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, summary: DailySummary): void => {
+      callback(summary);
+    };
+    ipcRenderer.on(IPC_CHANNELS.AGENT.DAILY_SUMMARY_READY, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.AGENT.DAILY_SUMMARY_READY, handler);
   },
 };
 

@@ -2,5 +2,5 @@
  * Keyboard service module exports.
  */
 
-export { KeyboardService, keyboardService } from './keyboard.service';
-export type { KeyboardConfig } from './keyboard.service';
+export { KeyboardService, keyboardService, UiohookKey } from './keyboard.service';
+export type { TriggerConfig } from './keyboard.service';

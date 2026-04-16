@@ -64,3 +64,28 @@ export interface AgentStreamChunk {
 export interface AgentContextReadyPayload {
   context: AgentContext;
 }
+
+/**
+ * A condensed summary of one day's agent conversations.
+ * Generated automatically at day-start by the consolidation service.
+ */
+export interface DailySummary {
+  /** ISO date string, e.g. "2025-06-01" */
+  date: string;
+  /** One-paragraph summary produced by the claude CLI */
+  summary: string;
+  /** Number of user turns in the original session */
+  turnCount: number;
+  /** Unix timestamp when this summary was created */
+  createdAt: number;
+}
+
+/**
+ * Persisted form of a single day's chat session.
+ * Written to ~/.feishu-agent/sessions/YYYY-MM-DD.json.
+ */
+export interface PersistedSession {
+  date: string;
+  messages: AgentMessage[];
+  savedAt: number;
+}

@@ -4,7 +4,14 @@
  */
 
 import type { ASRConfig, ASRResult, ASRStatus } from '../shared/types/asr';
-import type { AgentContext, AgentStreamChunk, AgentContextReadyPayload } from '../shared/types/agent';
+import type {
+  AgentContext,
+  AgentStreamChunk,
+  AgentContextReadyPayload,
+  AgentMessage,
+  DailySummary,
+  PersistedSession,
+} from '../shared/types/agent';
 
 interface ASRApi {
   start: (config?: Partial<ASRConfig>) => Promise<{ success: boolean }>;
@@ -41,6 +48,14 @@ interface AgentApi {
   onStreamError: (callback: (error: string) => void) => () => void;
   /** Subscribe to STT transcript results */
   onSttResult: (callback: (text: string) => void) => () => void;
+  /** Save today's chat messages to disk */
+  saveSession: (messages: AgentMessage[]) => Promise<{ success: boolean }>;
+  /** Load today's persisted session (null if none) */
+  getTodaySession: () => Promise<PersistedSession | null>;
+  /** Get all daily summaries */
+  getDailySummaries: () => Promise<DailySummary[]>;
+  /** Subscribe to daily summary ready events (fires after background consolidation) */
+  onDailySummaryReady: (callback: (summary: DailySummary) => void) => () => void;
 }
 
 interface AppApi {
